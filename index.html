@@ -1615,6 +1615,13 @@ function renderPickInfo() {
   var rx = state.relax, jobOnly = r.job && !rx.job;
   // 직업 제한을 풀면 전체 길드원이 대상
   var list = r.job && rx.job ? (state.recMembers || []) : r.eligible;
+  var scores = (state.r2 && state.r2.scores) || {};
+  var scoreOfM = function (m) { return scores.hasOwnProperty(m.nickname) ? scores[m.nickname] : null; };
+  if (rx.r2) list = list.slice().sort(function (x, y) {
+    var sx = scoreOfM(x), sy = scoreOfM(y);
+    if ((sx == null) !== (sy == null)) return sx == null ? 1 : -1;
+    return ((sy || 0) - (sx || 0)) || ((y.power || 0) - (x.power || 0));
+  });
   var nAbs = list.filter(function (m) { return state.absent[m.nickname]; }).length;
   // 입찰 못 하는 냥이: 이미 받음 / 안 받을 템(무시를 안 켰을 때) → 흐리게
   // 2번째바퀴: 1바퀴에 받은 냥이도 입찰 가능
@@ -1625,7 +1632,7 @@ function renderPickInfo() {
     var note = wonSet[m.nickname] ? '<span class="badge join">' + (rx.r2 ? '1바퀴 받음' : '받음') + '</span>'
       : outSet[m.nickname] ? '<span class="badge">' + (rx.opt ? '안 받는 템 (무시)' : '안 받는 템') + '</span>' : '';
     return '<div class="absrow' + (off ? ' off' : '') + (blocked ? ' blocked' : '') + '"' + (blocked ? ' title="입찰할 수 없는 냥이다냥"' : '') + '>' +
-      '<span class="nm"><b>' + esc(m.nickname) + '</b> <span class="muted">' + fmtPower(m.power) + (jobOnly ? '' : ' · ' + esc(m.job || '직업 미설정')) + '</span> ' + note + '</span>' +
+      '<span class="nm"><b>' + esc(m.nickname) + '</b> <span class="muted">' + (rx.r2 ? '종합점수 ' + fmtScore(scoreOfM(m)) : fmtPower(m.power)) + (jobOnly ? '' : ' · ' + esc(m.job || '직업 미설정')) + '</span> ' + note + '</span>' +
       '<button class="tgl' + (off ? ' off' : '') + '" data-abs="' + esc(m.nickname) + '">' + (off ? '레이드 미참여' : '경매 가능') + '</button></div>';
   }).join('');
   $('a-who').innerHTML =
@@ -1637,7 +1644,7 @@ function renderPickInfo() {
       '<button class="sm' + (rx.opt ? ' primary' : '') + '" data-relax="opt">🔓 안 받을 템 무시 ' + (rx.opt ? '켜짐' : '꺼짐') + '</button>' +
       '<span class="muted">입찰할 냥이가 없을 때 켜라냥</span></div>' +
     '<div class="row" style="justify-content:space-between">' +
-      '<span class="muted">👥 ' + (jobOnly ? esc(r.job) + ' 전용 · ' : r.job ? '누구나 (' + esc(r.job) + ' 직업 제한 해제) · ' : '공용 · ') + '대상 길드원 ' + list.length + '명 (전투력순) · ' +
+      '<span class="muted">👥 ' + (jobOnly ? esc(r.job) + ' 전용 · ' : r.job ? '누구나 (' + esc(r.job) + ' 직업 제한 해제) · ' : '공용 · ') + '대상 길드원 ' + list.length + '명 (' + (rx.r2 ? '종합점수순' : '전투력순') + ') · ' +
         '<b style="color:var(--ok)">입찰 가능 ' + nCan + '명</b> · <b style="color:var(--no)">레이드 미참여 ' + nAbs + '명</b></span>' +
       (nAbs ? '<button class="sm" onclick="clearAbsent()">모두 경매 가능</button>' : '') + '</div>' +
     '<div class="muted" style="margin-top:-4px">길드 레이드에 안 온 냥이는 눌러서 <b>레이드 미참여</b>로 바꿔라냥. 흐린 냥이는 원래 입찰할 수 없는 냥이다냥.</div>' +
@@ -1700,10 +1707,10 @@ function manageCard(a) {
     var pick = a.winner || (a.top ? a.top.nickname : '');
     var opts = '<option value="">낙찰자 없음 (유찰)</option>' + a.bidders.map(function (b) {
       return '<option value="' + esc(b.nickname) + '"' + (b.nickname === pick ? ' selected' : '') + '>' + esc(b.nickname) +
-        ' (' + fmtPower(b.power) + (b.eligible ? '' : ', ' + blockText(b.reason || 'job')) + ')</option>'; }).join('');
+        ' (' + (a.round2 ? '종합점수 ' + fmtScore(b.score) : fmtPower(b.power)) + (b.eligible ? '' : ', ' + blockText(b.reason || 'job')) + ')</option>'; }).join('');
     var others = (a.candidates || []).filter(function (m) { return a.joined.indexOf(m.nickname) < 0; });
     if (others.length) opts += '<optgroup label="입찰 안 한 냥이 (대신 낙찰)">' + others.map(function (m) {
-      return '<option value="' + esc(m.nickname) + '"' + (m.nickname === pick ? ' selected' : '') + '>' + esc(m.nickname) + ' (' + fmtPower(m.power) + (m.entry === '불참' ? ', 불참' : '') + ')</option>'; }).join('') + '</optgroup>';
+      return '<option value="' + esc(m.nickname) + '"' + (m.nickname === pick ? ' selected' : '') + '>' + esc(m.nickname) + ' (' + (a.round2 ? '종합점수 ' + fmtScore(m.score) : fmtPower(m.power)) + (m.entry === '불참' ? ', 불참' : '') + ')</option>'; }).join('') + '</optgroup>';
     if (a.winner && a.joined.indexOf(a.winner) < 0 && !others.some(function (m) { return m.nickname === a.winner; })) opts += '<option selected>' + esc(a.winner) + '</option>';
     return '<div class="card auction">' +
       '<div class="row" style="justify-content:space-between">' +
