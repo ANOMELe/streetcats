@@ -1451,8 +1451,12 @@ function renderKakaoCheck() {
     return '<tr><td><b>' + esc(m.nickname) + '</b><div class="muted">' + esc(m.kakao) + '</div></td>' +
       '<td class="num"><button class="sm" onclick="kakaoFix(\'' + esc(m.nickname) + '\', \'\')">연결 끊기</button></td></tr>';
   }).join('') + '</tbody></table>';
-  h += '<h3>👀 카톡방에만 있는 사람 ' + r.roomOnly.length + '명</h3>' +
-    (r.roomOnly.length ? '<div class="chips">' + r.roomOnly.map(function (k) { return '<span class="chip">' + esc(k.name) + '</span>'; }).join('') + '</div>' : '<div class="muted">없다냥</div>');
+  h += '<h3>👀 카톡방에만 있는 사람 ' + r.roomOnly.length + '명' +
+    (r.roomOnly.length ? ' <button class="sm" onclick="kakaoHideAll()">모두 제외</button>' : '') + '</h3>' +
+    (r.roomOnly.length ? '<div class="muted">탈퇴한 사람처럼 점검에서 뺄 사람은 <b>제외</b>를 누르라냥. 나중에 아래에서 되돌릴 수 있다냥.</div><div class="chips">' + r.roomOnly.map(function (k) {
+      return '<span class="chip">' + esc(k.name) + ' <button class="linkbtn" onclick="kakaoHide([\'' + esc(k.id) + '\'], true)">제외</button></span>'; }).join('') + '</div>' : '<div class="muted">없다냥</div>');
+  if (r.hidden && r.hidden.length) h += '<details style="margin-top:10px"><summary>🙈 제외한 사람 ' + r.hidden.length + '명</summary><div class="chips" style="margin-top:6px">' +
+    r.hidden.map(function (k) { return '<span class="chip out">' + esc(k.name) + ' <button class="linkbtn" onclick="kakaoHide([\'' + esc(k.id) + '\'], false)">되돌리기</button></span>'; }).join('') + '</div></details>';
   h += '<details style="margin-top:10px"><summary>✅ 맞는 냥이 ' + ok.length + '명</summary><div class="chips" style="margin-top:6px">' +
     ok.map(function (m) { return '<span class="chip">' + esc(m.nickname) + ' · ' + esc(m.kakao) + '</span>'; }).join('') + '</div></details>';
   box.innerHTML = h;
@@ -1468,6 +1472,15 @@ function kakaoFixAll() {
   var list = (state.kk.members || []).filter(function (m) { return m.status === 'changed'; });
   if (!confirm(list.length + '명의 카톡이름을 지금 이름으로 바꿀까냥?')) return;
   kakaoSave(list.map(function (m) { return { nickname: m.nickname, kakaoId: m.kakaoId }; }), list.length + '명 반영했다냥');
+}
+function kakaoHide(ids, hide) {
+  call('kakaoHide', { ids: ids, hide: hide }).then(function () { toast(hide ? '점검에서 뺐다냥' : '다시 보이게 했다냥'); return loadKakaoCheck(); }).catch(function () {});
+}
+function kakaoHideAll() {
+  var list = (state.kk && state.kk.roomOnly) || [];
+  if (!list.length) return;
+  if (!confirm(list.length + '명을 점검에서 뺄까냥?\n' + list.map(function (k) { return k.name; }).join(', '))) return;
+  kakaoHide(list.map(function (k) { return k.id; }), true);
 }
 function kakaoPickedList() {
   return [].slice.call(document.querySelectorAll('#kk-body select[data-kk]')).filter(function (s) { return s.value; })
