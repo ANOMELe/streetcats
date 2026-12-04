@@ -673,6 +673,7 @@
         <button data-sub="list">📋 길드원 목록</button>
         <button data-sub="add">➕ 새 냥이 등록</button>
         <button data-sub="optout">🙅 안 받을 템 지정</button>
+        <button data-sub="kakao">💬 카톡이름 점검</button>
       </nav>
 
       <div class="card sub" id="ms-add">
@@ -708,6 +709,15 @@
             <button class="sm primary" id="m-save" onclick="saveMemberEdits()">한꺼번에 저장</button>
           </div>
         </div>
+      </div>
+
+      <div class="card sub" id="ms-kakao">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">💬 카톡이름 점검</h2>
+          <button class="sm" onclick="loadKakaoCheck()">새로고침</button>
+        </div>
+        <p class="muted" style="margin:6px 0">길냥이봇이 30분마다 카톡방 멤버를 받아 온다냥. 카톡이름이 바뀐 냥이를 보고 <b>반영</b>을 누르면 홈페이지 카톡이름이 고쳐진다냥. (📣 카톡 알림 태그에 쓰는 이름)</p>
+        <div id="kk-body"><span class="muted">불러오는 중이다냥…</span></div>
       </div>
 
       <div class="card sub" id="ms-optout">
@@ -899,7 +909,7 @@ function toast(msg, isErr) {
 var pending = 0;
 // 읽기만 하는 요청. 나머지는 모두 시트에 쓰는 요청이라 저장 팝업을 띄움
 var READ_ACTIONS = { login: 1, logout: 1, me: 1, jobs: 1, listAuctions: 1, listItems: 1, listMembers: 1, listRecords: 1,
-  listRotation: 1, memberItems: 1, myItems: 1, optoutMatrix: 1, botStatus: 1, botKey: 1, welcome: 1, getNewbieRule: 1, getRound2: 1 };
+  listRotation: 1, memberItems: 1, myItems: 1, optoutMatrix: 1, botStatus: 1, botKey: 1, welcome: 1, getNewbieRule: 1, getRound2: 1, kakaoCheck: 1 };
 var saving = 0, savingTimer;
 function savingStart() {
   saving++; clearTimeout(savingTimer);
@@ -1405,6 +1415,59 @@ function toggleRound2(id) {
   var payload = { id: id, round2: on };
   if (on && !a.ignoreOptout) payload.ignoreOptout = true; // 2번째바퀴를 켜면 안 받을 템 무시도 같이 켬
   call('updateAuction', payload).then(function () { toast(on ? '2번째바퀴로 바꿨다냥 🔁' : '1번째바퀴로 되돌렸다냥'); loadAuctions(); }).catch(function () {});
+}
+/* ---------- 카톡이름 점검 (길드 냥이들, 길마/부길마) ---------- */
+function loadKakaoCheck() {
+  return call('kakaoCheck', {}, true).then(function (r) { state.kk = r; renderKakaoCheck(); }).catch(function () {});
+}
+function renderKakaoCheck() {
+  var r = state.kk, box = $('kk-body'); if (!r || !box) return;
+  if (!r.count) { box.innerHTML = emptyState('아직 길냥이봇이 카톡방 멤버를 보내지 않았다냥. 봇이 켜져 있으면 30분 안에 온다냥.', 'gray'); return; }
+  var by = function (st) { return r.members.filter(function (m) { return m.status === st; }); };
+  var changed = by('changed'), unlinked = by('unlinked'), gone = by('gone'), ok = by('ok');
+  var roomOpts = '<option value="">카톡방 멤버 고르기</option>' + r.roomOnly.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>'; }).join('');
+  var h = '<div class="muted">카톡방 멤버 ' + r.count + '명 · ' + esc(r.at || '') + ' 받아옴' +
+    (r.autoLinked && r.autoLinked.length ? ' · 🔗 이름이 같아 자동으로 이었다냥: ' + esc(r.autoLinked.join(', ')) : '') + '</div>';
+  h += '<h3>🔄 카톡이름이 바뀐 냥이 ' + changed.length + '명' +
+    (changed.length > 1 ? ' <button class="sm primary" onclick="kakaoFixAll()">모두 반영</button>' : '') + '</h3>';
+  h += changed.length ? '<table><tbody>' + changed.map(function (m) {
+    return '<tr><td><b>' + esc(m.nickname) + '</b></td><td><s class="muted">' + esc(m.kakao || '(비어 있음)') + '</s> → <b>' + esc(m.now) + '</b></td>' +
+      '<td class="num"><button class="sm primary" onclick="kakaoFix(\'' + esc(m.nickname) + '\', \'' + esc(m.kakaoId) + '\')">반영</button></td></tr>';
+  }).join('') + '</tbody></table>' : '<div class="muted">없다냥 👍</div>';
+  h += '<h3>❓ 카톡방에서 못 찾은 냥이 ' + unlinked.length + '명</h3>';
+  h += unlinked.length ? '<div class="muted">카톡방 멤버 중 누구인지 골라서 이어라냥. 이으면 카톡이름도 그 이름으로 바뀐다냥.</div><table><tbody>' + unlinked.map(function (m) {
+    return '<tr><td><b>' + esc(m.nickname) + '</b><div class="muted">저장된 카톡이름: ' + esc(m.kakao || '없음') + '</div></td>' +
+      '<td><select data-kk="' + esc(m.nickname) + '">' + roomOpts + '</select></td>' +
+      '<td class="num"><button class="sm" onclick="kakaoLink(\'' + esc(m.nickname) + '\')">잇기</button></td></tr>';
+  }).join('') + '</tbody></table>' : '<div class="muted">없다냥 👍</div>';
+  if (gone.length) h += '<h3>🚪 카톡방에 없는 냥이 ' + gone.length + '명</h3><div class="muted">이어 둔 카톡 계정이 지금 카톡방에 없다냥 (나갔거나 계정이 바뀜).</div><table><tbody>' + gone.map(function (m) {
+    return '<tr><td><b>' + esc(m.nickname) + '</b><div class="muted">' + esc(m.kakao) + '</div></td>' +
+      '<td class="num"><button class="sm" onclick="kakaoFix(\'' + esc(m.nickname) + '\', \'\')">연결 끊기</button></td></tr>';
+  }).join('') + '</tbody></table>';
+  h += '<h3>👀 카톡방에만 있는 사람 ' + r.roomOnly.length + '명</h3>' +
+    (r.roomOnly.length ? '<div class="chips">' + r.roomOnly.map(function (k) { return '<span class="chip">' + esc(k.name) + '</span>'; }).join('') + '</div>' : '<div class="muted">없다냥</div>');
+  h += '<details style="margin-top:10px"><summary>✅ 맞는 냥이 ' + ok.length + '명</summary><div class="chips" style="margin-top:6px">' +
+    ok.map(function (m) { return '<span class="chip">' + esc(m.nickname) + ' · ' + esc(m.kakao) + '</span>'; }).join('') + '</div></details>';
+  box.innerHTML = h;
+}
+function kakaoSave(changes, msg) {
+  return call('kakaoFix', { changes: changes }).then(function () { toast(msg); return loadKakaoCheck(); }).then(function () { if (state.members && state.members.length) loadMembers(); }).catch(function () {});
+}
+function kakaoFix(nick, id) {
+  if (!id && !confirm('"' + nick + '" 님의 카톡 연결을 끊을까냥?')) return;
+  kakaoSave([{ nickname: nick, kakaoId: id }], id ? nick + ' 님 카톡이름을 반영했다냥' : nick + ' 님 연결을 끊었다냥');
+}
+function kakaoFixAll() {
+  var list = (state.kk.members || []).filter(function (m) { return m.status === 'changed'; });
+  if (!confirm(list.length + '명의 카톡이름을 지금 이름으로 바꿀까냥?')) return;
+  kakaoSave(list.map(function (m) { return { nickname: m.nickname, kakaoId: m.kakaoId }; }), list.length + '명 반영했다냥');
+}
+function kakaoLink(nick) {
+  var sel = document.querySelector('select[data-kk="' + nick.replace(/"/g, '\\"') + '"]');
+  if (!sel || !sel.value) return toast('카톡방 멤버를 골라라냥', true);
+  var name = sel.options[sel.selectedIndex].text;
+  if (!confirm('"' + nick + '" 님을 카톡방의 "' + name + '"(으)로 이을까냥?\n카톡이름도 "' + name + '"(으)로 바뀐다냥.')) return;
+  kakaoSave([{ nickname: nick, kakaoId: sel.value }], nick + ' 님을 이었다냥');
 }
 function topPriority(a) { var b = a.bidders.filter(function (x) { return x.eligible; })[0]; return !!(b && b.priority); }
 function showBidders(id) {
@@ -2003,10 +2066,11 @@ function setMemberSub(sub, force) {
   if (!force && sub !== state.memberSub) dropEdits();
   state.memberSub = sub; store('guildMemberSub', sub);
   $('m-subtabs').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.sub === sub); });
-  ['list', 'add', 'optout'].forEach(function (s) { $('ms-' + s).classList.toggle('hidden', s !== sub); });
+  ['list', 'add', 'optout', 'kakao'].forEach(function (s) { $('ms-' + s).classList.toggle('hidden', s !== sub); });
   if (sub === 'list') loadMembers();
   if (sub === 'add') { if (!$('n-rows').children.length) clearNewRows(); if (!state.members.length) loadMembers(); }
   if (sub === 'optout') loadMatrix();
+  if (sub === 'kakao') loadKakaoCheck();
 }
 
 /* --- 새 냥이 등록: 줄마다 닉네임/직업/전투력/권한 입력란 --- */
